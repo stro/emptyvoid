@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package
+      Name="Empty Void VST3"
+      Language="1033"
+      Version="1.0.0.0"
+      Manufacturer="sttek.com"
+      UpgradeCode="afd2cd52-7191-4d67-a61f-1838fabe799b"
+      Scope="perUser">
+
+    <MediaTemplate EmbedCab="yes"/>
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Empty Void is already installed." />
+
+    <!-- Installation directory -->
+    <StandardDirectory Id="LocalAppDataFolder">
+        <Directory Id="PROGRAMS" Name="Programs">
+            <Directory Id="COMMON" Name="Common">
+                <Directory Id="INSTALLDIR" Name="VST3">
+                    <Directory Id="PLUGINDIR" Name="Empty Void.vst3"/>
+                </Directory>
+            </Directory>
+        </Directory>
+    </StandardDirectory>
+
+    <Feature
+        Id="Complete"
+        Title="Empty Void VST3"
+        Level="1">
+
+      <ComponentGroupRef Id="VST3Files"/>
+
+    </Feature>
+
+  </Package>
+
+</Wix>

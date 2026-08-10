@@ -1,0 +1,31 @@
+# Mercurial files
+.hg/
+.hgignore
+
+# Build directories
+build/
+cmake-build-*/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Compiled files
+*.vst3/
+*.component/
+*.dll
+*.dylib
+*.exe
+
+# SoundForge
+Resources/*.sfk
+
+# WiX
+.wix
