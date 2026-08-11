@@ -69,8 +69,8 @@ mkdir -p "$PKG_ROOT/Library/Audio/Plug-Ins/VST3"
 
 # Copy built plugins to staging directory
 echo -e "${YELLOW}Copying plugins to staging directory...${NC}"
-cp -R "EmptyVoid_artefacts/Release/AU/Empty Void.component" "$PKG_ROOT/Library/Audio/Plug-Ins/Components/"
-cp -R "EmptyVoid_artefacts/Release/VST3/Empty Void.vst3" "$PKG_ROOT/Library/Audio/Plug-Ins/VST3/"
+cp -R "EmptyVoid_artefacts/Release/AU/EmptyVoid.component" "$PKG_ROOT/Library/Audio/Plug-Ins/Components/"
+cp -R "EmptyVoid_artefacts/Release/VST3/EmptyVoid.vst3" "$PKG_ROOT/Library/Audio/Plug-Ins/VST3/"
 
 # Create component package
 echo -e "${YELLOW}Creating component package...${NC}"
