@@ -1,38 +1,102 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<!-- ProductVersion is passed by CMake (-d ProductVersion=${PROJECT_VERSION}) -->
+<?ifndef ProductVersion?>
+<?define ProductVersion = "0.0.0"?>
+<?endif?>
+
+<!-- Product identity. Only scripts\test-installers.ps1 overrides these (-d InnoAppId= -d UpgradeCode=
+     -d ProductName=), to build test copies that don't see a real install; releases always use the defaults. -->
+<!-- Inno AppId in installer.iss: its uninstall key is "<AppId>_is1". Keep in sync with AppId there. -->
+<?ifndef InnoAppId?>
+<?define InnoAppId = "Empty Void VST3"?>
+<?endif?>
+<?ifndef UpgradeCode?>
+<?define UpgradeCode = "1848abaf-5041-4633-83a5-49aa0f5f9236"?>
+<?endif?>
+<?ifndef ProductName?>
+<?define ProductName = "Empty Void VST3"?>
+<?endif?>
+<?define InnoUninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.InnoAppId)_is1"?>
+<?define ComponentRegKey = "Software\sttek.com\EmptyVoid\Components"?>
+
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
   <Package
-      Name="Empty Void VST3"
+      Name="$(var.ProductName)"
       Language="1033"
-      Version="1.0.0.0"
+      Version="$(var.ProductVersion)"
       Manufacturer="sttek.com"
-      UpgradeCode="afd2cd52-7191-4d67-a61f-1838fabe799b"
+      UpgradeCode="$(var.UpgradeCode)"
       Scope="perUser">
 
     <MediaTemplate EmbedCab="yes"/>
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Empty Void is already installed." />
+    <!-- AllowSameVersionUpgrades: a rebuild at the same version replaces the installed one
+         instead of being installed side by side -->
+    <MajorUpgrade
+        AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of Empty Void is already installed." />
 
-    <!-- Installation directory -->
+    <!-- Refuse to install over the Inno Setup (.exe) installer: both would own the same plugin
+         files (or two copies with the same VST3 class ID would end up on the machine) -->
+    <Property Id="INNO_USER_INSTALL">
+      <RegistrySearch Id="InnoUserInstall" Root="HKCU" Key="$(var.InnoUninstallKey)"
+                      Name="UninstallString" Type="raw" />
+    </Property>
+    <Property Id="INNO_MACHINE_INSTALL">
+      <RegistrySearch Id="InnoMachineInstall" Root="HKLM" Key="$(var.InnoUninstallKey)"
+                      Name="UninstallString" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch
+        Condition="Installed OR NOT (INNO_USER_INSTALL OR INNO_MACHINE_INSTALL)"
+        Message="Empty Void is already installed by the Empty Void setup program (.exe). Uninstall it from Settings &gt; Apps first, then run this installer again." />
+
+    <!-- %LOCALAPPDATA%\Programs\Common\VST3\EmptyVoid.vst3 -->
     <StandardDirectory Id="LocalAppDataFolder">
-        <Directory Id="PROGRAMS" Name="Programs">
-            <Directory Id="COMMON" Name="Common">
-                <Directory Id="INSTALLDIR" Name="VST3">
-                    <Directory Id="PLUGINDIR" Name="Empty Void.vst3"/>
-                </Directory>
-            </Directory>
+      <Directory Id="PROGRAMS" Name="Programs">
+        <Directory Id="COMMON" Name="Common">
+          <Directory Id="INSTALLDIR" Name="VST3">
+            <Directory Id="PLUGINDIR" Name="EmptyVoid.vst3"/>
+          </Directory>
         </Directory>
+      </Directory>
     </StandardDirectory>
+
+    <!-- Remove the folders above on uninstall if they end up empty (required in the user profile, ICE64) -->
+    <ComponentGroup Id="InstallFolders">
+      <Component Id="RemovePROGRAMS" Directory="PROGRAMS" Guid="3c1e6f0a-7d52-4b8e-9f43-2a6c1d8b5e01">
+        <RemoveFolder Id="RemovePROGRAMS" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="$(var.ComponentRegKey)" Name="RemovePROGRAMS" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="RemoveCOMMON" Directory="COMMON" Guid="8a4d2b7c-1e93-4f60-b5a8-6d0e3c9f2a14">
+        <RemoveFolder Id="RemoveCOMMON" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="$(var.ComponentRegKey)" Name="RemoveCOMMON" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="RemoveINSTALLDIR" Directory="INSTALLDIR" Guid="e5b07c3d-92a1-4c6f-8d14-7f3a0b6e1c25">
+        <RemoveFolder Id="RemoveINSTALLDIR" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="$(var.ComponentRegKey)" Name="RemoveINSTALLDIR" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="RemovePLUGINDIR" Directory="PLUGINDIR" Guid="1f9c8e2a-5b34-4d7e-a061-9c2d4e7b3f36">
+        <RemoveFolder Id="RemovePLUGINDIR" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="$(var.ComponentRegKey)" Name="RemovePLUGINDIR" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
 
     <Feature
         Id="Complete"
         Title="Empty Void VST3"
         Level="1">
 
+      <ComponentGroupRef Id="InstallFolders"/>
       <ComponentGroupRef Id="VST3Files"/>
 
     </Feature>
+
+    <!-- Welcome + license + progress. The install folder is fixed: it is the per-user VST3 folder. -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(sys.SOURCEFILEDIR)License.rtf" />
 
   </Package>
 

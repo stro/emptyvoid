@@ -1,0 +1,4 @@
+# Batch files must keep CRLF: cmd.exe can misparse goto/call labels in LF-only files.
+# Mercurial equivalent: .hgeol (needs the eol extension).
+*.cmd text eol=crlf
+*.bat text eol=crlf

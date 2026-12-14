@@ -22,11 +22,17 @@ echo -e "${GREEN}Building Empty Void macOS Installer${NC}"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
+# Single source of truth for the version: project() in CMakeLists.txt
+VERSION=$(sed -nE 's/^project\(EmptyVoid VERSION ([0-9.]+)\).*/\1/p' CMakeLists.txt)
+if [ -z "$VERSION" ]; then
+    echo -e "${RED}Could not read version from CMakeLists.txt${NC}"
+    exit 1
+fi
+
 # Initialize JUCE submodule if not already initialized
 if [ ! -f "JUCE/CMakeLists.txt" ]; then
     echo -e "${YELLOW}Initializing JUCE submodule...${NC}"
-    git submodule update --init --recursive
-    if [ $? -ne 0 ]; then
+    if ! git submodule update --init --recursive; then
         echo -e "${RED}Failed to initialize JUCE submodule${NC}"
         exit 1
     fi
@@ -77,9 +83,9 @@ echo -e "${YELLOW}Creating component package...${NC}"
 pkgbuild \
     --root "$PKG_ROOT" \
     --identifier com.sttek.com.EmptyVoid \
-    --version 1.0.0 \
+    --version "$VERSION" \
     --install-location / \
-    EmptyVoid-1.0.0.pkg
+    "EmptyVoid-${VERSION}.pkg"
 
 # Create distribution XML
 echo -e "${YELLOW}Creating distribution XML...${NC}"
@@ -97,7 +103,7 @@ cat > distribution.xml <<EOF
     <choice id="choice1" visible="false">
         <pkg-ref id="com.sttek.com.EmptyVoid"/>
     </choice>
-    <pkg-ref id="com.sttek.com.EmptyVoid">EmptyVoid-1.0.0.pkg</pkg-ref>
+    <pkg-ref id="com.sttek.com.EmptyVoid">EmptyVoid-${VERSION}.pkg</pkg-ref>
 </installer-script>
 EOF
 
@@ -174,12 +180,24 @@ productbuild \
     --distribution distribution.xml \
     --package-path . \
     --resources . \
-    Release/EmptyVoid-Installer-1.0.0.pkg
+    "Release/EmptyVoid-Installer-${VERSION}.pkg"
+
+# Verify the package contains both plugin binaries where hosts look for them
+echo -e "${YELLOW}Verifying package contents...${NC}"
+PAYLOAD=$(pkgutil --payload-files "EmptyVoid-${VERSION}.pkg")
+for EXPECTED in \
+    "./Library/Audio/Plug-Ins/Components/EmptyVoid.component/Contents/MacOS/EmptyVoid" \
+    "./Library/Audio/Plug-Ins/VST3/EmptyVoid.vst3/Contents/MacOS/EmptyVoid"; do
+    if ! grep -qxF "$EXPECTED" <<< "$PAYLOAD"; then
+        echo -e "${RED}Package is missing ${EXPECTED}${NC}"
+        exit 1
+    fi
+done
 
 # Clean up temporary files
 echo -e "${YELLOW}Cleaning up temporary files...${NC}"
 rm -rf "$PKG_ROOT"
-rm -f distribution.xml welcome.html license.txt conclusion.html EmptyVoid-1.0.0.pkg
+rm -f distribution.xml welcome.html license.txt conclusion.html "EmptyVoid-${VERSION}.pkg"
 
-echo -e "${GREEN}Installer created successfully: EmptyVoid-Installer-1.0.0.pkg${NC}"
-ls -lh Release/EmptyVoid-Installer-1.0.0.pkg
+echo -e "${GREEN}Installer created successfully: build/Release/EmptyVoid-Installer-${VERSION}.pkg${NC}"
+ls -lh "Release/EmptyVoid-Installer-${VERSION}.pkg"

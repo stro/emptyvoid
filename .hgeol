@@ -1,0 +1,11 @@
+# Line endings, applied by Mercurial's bundled eol extension. Enable it per clone in .hg/hgrc
+# (or once in your user hgrc):
+#   [extensions]
+#   eol =
+# Batch files must keep CRLF: cmd.exe can misparse goto/call labels in LF-only files.
+# CRLF files are stored with CRLF in the repository, so clones without the extension get CRLF too.
+# Files not listed here are left as they are (Mercurial's default). Git equivalent: .gitattributes.
+
+[patterns]
+**.cmd = CRLF
+**.bat = CRLF

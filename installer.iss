@@ -1,21 +1,54 @@
+; AppVersion and BundleDir are passed by CMake; these defaults are for running iscc by hand from the repo root
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef BundleDir
+  #define BundleDir "build\EmptyVoid_artefacts\Release\VST3\EmptyVoid.vst3"
+#endif
+
+; Product identity. Only scripts\test-installers.ps1 overrides these (/DAppId= /DAppName= /DMsiUpgradeCode=),
+; to build test copies that don't see a real install; releases always use the defaults.
+; AppId names the uninstall registry key ("<AppId>_is1"). It equals the old implicit value (AppName), so
+; existing installs are upgraded in place. Never change the default; installer.wxs looks for this key too.
+#ifndef AppId
+  #define AppId "Empty Void VST3"
+#endif
+#ifndef AppName
+  #define AppName "Empty Void VST3"
+#endif
+; UpgradeCode of the MSI built from installer.wxs; used to refuse installing over it
+#ifndef MsiUpgradeCode
+  #define MsiUpgradeCode "{1848ABAF-5041-4633-83A5-49AA0F5F9236}"
+#endif
+
 [Setup]
-AppName=Empty Void VST3
-AppVersion=1.0.0
+AppId={#AppId}
+AppName={#AppName}
+AppVersion={#AppVersion}
 AppPublisher=sttek.com
 AppPublisherURL=https://sttek.com
 AppSupportURL=https://sttek.com
 AppUpdatesURL=https://sttek.com
-DefaultDirName={commoncf}\VST3\EmptyVoid.vst3
+DefaultDirName={autocf}\VST3\EmptyVoid.vst3
 DefaultGroupName=STTek
 AllowNoIcons=yes
-OutputBaseFilename=EmptyVoid-Installer-1.0.0
+OutputBaseFilename=EmptyVoid-Installer-{#AppVersion}
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
+LicenseFile=License.rtf
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; "admin" + dialog = Inno's built-in "install for all users (recommended) / only for me" prompt.
+; {autocf} resolves to C:\Program Files\Common Files (all users) or %LOCALAPPDATA%\Programs\Common (per-user).
+; All users is the default because every VST3 host scans Common Files\VST3; not all scan the per-user folder.
+; Silent installs without /ALLUSERS or /CURRENTUSER are all-users and need elevation.
 PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=dialog
 UsedUserAreasWarning=no
+; Keep unins000.exe/.dat out of the VST3 bundle: hosts and validators expect only the plugin in there.
+; Resolves to %LOCALAPPDATA%\Programs\EmptyVoid (per-user) or C:\Program Files\EmptyVoid (all users).
+UninstallFilesDir={autopf}\EmptyVoid
 UninstallDisplayIcon={app}\Contents\x86_64-win\EmptyVoid.vst3
 DisableDirPage=no
 DisableProgramGroupPage=yes
@@ -23,62 +56,69 @@ DisableProgramGroupPage=yes
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[InstallDelete]
+; Early 1.0.0 builds put the uninstaller inside the bundle; remove it when upgrading
+Type: files; Name: "{app}\unins???.*"
+
+[UninstallDelete]
+; Inno removes only the folders it created. After an upgrade over an older install, the bundle folders
+; already existed, so they would be left behind empty (and hosts would find an empty EmptyVoid.vst3).
+; Deepest first; dirifempty never deletes anything a user put there.
+Type: dirifempty; Name: "{app}\Contents\x86_64-win"
+Type: dirifempty; Name: "{app}\Contents\Resources"
+Type: dirifempty; Name: "{app}\Contents"
+Type: dirifempty; Name: "{app}"
+
 [Files]
-Source: "build\EmptyVoid_artefacts\Release\VST3\EmptyVoid.vst3\Contents\x86_64-win\*"; DestDir: "{app}\Contents\x86_64-win"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "build\EmptyVoid_artefacts\Release\VST3\EmptyVoid.vst3\Contents\Resources\moduleinfo.json"; DestDir: "{app}\Contents\Resources"; Flags: ignoreversion
+Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Uninstall Empty Void VST3"; Filename: "{uninstallexe}"
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppId}_is1';
+
+function MsiEnumRelatedProducts(UpgradeCode: String; Reserved: Cardinal; Index: Cardinal;
+  ProductCode: String): Cardinal;
+  external 'MsiEnumRelatedProductsW@msi.dll stdcall';
+
+function MsiIsInstalled: Boolean;
 var
-  InstallScopePage: TInputOptionWizardPage;
-
-procedure InitializeWizard;
+  ProductCode: String;
 begin
-  InstallScopePage := CreateInputOptionPage(wpLicense,
-    'Installation Scope', 'Choose the installation scope for this plugin.',
-    'Select whether to install for the current user only or for all users.',
-    True, False);
-
-  InstallScopePage.Add('Install only for me');
-  InstallScopePage.Add('Install for all users');
-  InstallScopePage.Values[0] := True;
+  ProductCode := StringOfChar(#0, 39);
+  Result := MsiEnumRelatedProducts('{#MsiUpgradeCode}', 0, 0, ProductCode) = 0;
 end;
 
-function NextButtonClick(CurPageID: Integer): Boolean;
-var
-  UserVST3Path, SystemVST3Path: string;
+function InitializeSetup: Boolean;
 begin
   Result := True;
 
-  if CurPageID = InstallScopePage.ID then
+  { The MSI and this installer would own the same files: uninstalling one would delete the plugin
+    while the other still lists it as installed }
+  if MsiIsInstalled then
   begin
-    UserVST3Path := ExpandConstant('{localappdata}\Programs/Common/VST3\EmptyVoid.vst3');
-    SystemVST3Path := ExpandConstant('{commoncf}\VST3\EmptyVoid.vst3');
-
-    if InstallScopePage.Values[0] then
-    begin
-      WizardForm.DirEdit.Text := UserVST3Path;
-    end
-    else
-    begin
-      WizardForm.DirEdit.Text := SystemVST3Path;
-    end;
+    SuppressibleMsgBox('Empty Void is already installed by the Empty Void MSI installer.' + #13#10#13#10 +
+      'Uninstall it from Settings > Apps first, then run this setup again.', mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
   end;
-end;
 
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if CurPageID = wpSelectDir then
+  { An install in the other scope would leave two copies with the same VST3 class ID,
+    and hosts may load either one }
+  if IsAdminInstallMode and RegKeyExists(HKEY_CURRENT_USER, UninstallKey) then
   begin
-    if InstallScopePage.Values[0] then
-    begin
-      WizardForm.DirEdit.Text := ExpandConstant('{localappdata}\Programs\Common\VST3\EmptyVoid.vst3');
-    end
-    else
-    begin
-      WizardForm.DirEdit.Text := ExpandConstant('{commoncf}\VST3\EmptyVoid.vst3');
-    end;
+    SuppressibleMsgBox('Empty Void is already installed for the current user only.' + #13#10#13#10 +
+      'Uninstall it from Settings > Apps first, or run this setup again and choose "Install for me only".',
+      mbError, MB_OK, IDOK);
+    Result := False;
+  end
+  else if (not IsAdminInstallMode) and RegKeyExists(HKLM64, UninstallKey) then
+  begin
+    SuppressibleMsgBox('Empty Void is already installed for all users.' + #13#10#13#10 +
+      'Uninstall it from Settings > Apps first, or run this setup again and choose "Install for all users".',
+      mbError, MB_OK, IDOK);
+    Result := False;
   end;
 end;

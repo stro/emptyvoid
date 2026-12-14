@@ -10,7 +10,7 @@
 //==============================================================================
 /**
 */
-class EmptyVoidAudioProcessorEditor  : public juce::AudioProcessorEditor
+class EmptyVoidAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:
     EmptyVoidAudioProcessorEditor (EmptyVoidAudioProcessor&);
@@ -21,7 +21,7 @@ public:
     void resized() override;
 
 private:
-    EmptyVoidAudioProcessor& audioProcessor;
+    juce::Image background;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EmptyVoidAudioProcessorEditor)
 };

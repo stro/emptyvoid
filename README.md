@@ -29,7 +29,7 @@ The code is open-source, so you can compile and install it on your own.
 
 5. (Windows only) **Inno Setup**: Version 6.0 or higher. Download from https://jrsoftware.org/isdl.php
 
-6. (Windows only) **UI Wix Extension** (optional, for MSI installer)
+6. (Windows only) **UI WiX Extension** (required, for the MSI installer)
    ```bash
    wix extension add WixToolset.UI.wixext
    ```
@@ -44,9 +44,13 @@ This script builds the plugin and creates installers:
 .\build_installer_windows.cmd
 ```
 
-The build process creates two Windows installers:
-- `EmptyVoid-Installer-x.x.x.exe` - Includes custom scope selection dialog for per-user/per-machine installation
-- `EmptyVoid-Installer-x.x.x.msi` - Simple per-user installation
+The build process creates two Windows installers in `build/Release`:
+- `EmptyVoid-Installer-x.x.x.exe` - Asks whether to install for all users (the default) or for the current user only
+- `EmptyVoid-Installer-x.x.x.msi` - Installs for the current user only
+
+Use one or the other: each installer refuses to run while the other one is installed, and the `.exe` refuses to install in one scope while Empty Void is installed in the other.
+
+Use `--fresh` to delete the `build` directory and build from scratch.
 
 ##### Manual local build
 ```bash
@@ -73,9 +77,18 @@ cmake .. -G Xcode
 cmake --build . --config Release
 ```
 
-The build process automatically installs both VST3 and AU formats to system plugin directories.
+The build doesn't install the plugin: use the installer package. To have each build copy both formats to `~/Library/Audio/Plug-Ins/` for development, configure with `-DEMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON`.
 
 If you want a clean build, run the command above with --fresh parameter.
+
+### Checks and tests
+
+```bash
+scripts/check.sh          # macOS: clang-format, shellcheck, build with warnings as errors, ctest
+scripts\check.cmd         # Windows: clang-format, build with warnings as errors, ctest
+```
+
+Tests can also be run from the build directory with `ctest -C Release --output-on-failure`. Optional tools: `clang-format`, `shellcheck` (`brew install clang-format shellcheck`) and [pluginval](https://github.com/Tracktion/pluginval). Checks for missing tools are skipped.
 
 ### Troubleshooting Build Issues
 
@@ -87,22 +100,22 @@ If you want a clean build, run the command above with --fresh parameter.
 **macOS:**
 - Ensure Xcode Command Line Tools are installed: `xcode-select --install`
 - If AU build fails, you may need to sign the plugin for local development
-- For AU validation, you may need to run: `auvaltool -v au com.sttek.emptyvoid`
+- For AU validation, you may need to run: `auval -v aumu Sp00 Stro`
 
 ## Installation
 
 ### Windows
 
-If you want a system-wide install, copy the built `EmptyVoid.vst3` directory from `build/EmptyVoid_artefacts/Release/VST3/` to:
-```
-C:\Program Files\Common Files\VST3\
-```
-The build process installs it in %LOCALAPPDATA%\Programs\Common\VST3. Make sure this path is included in your DAW.
+Run `EmptyVoid-Installer-x.x.x.exe` and keep the default, "Install for all users": every VST3 host scans `C:\Program Files\Common Files\VST3`.
+
+A per-user install (the `.msi`, the `.exe` with "Install for me only", or a build with `EMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON`) goes to `%LOCALAPPDATA%\Programs\Common\VST3`. Not every DAW scans that folder: if yours doesn't, add it to the DAW's plugin paths, or install for all users.
+
+The build doesn't install the plugin anywhere. To have each build copy it to `%LOCALAPPDATA%\Programs\Common\VST3` for development, configure with `-DEMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON`; that copy overwrites a per-user install, and next to an all-users install your DAW sees the plugin twice.
 
 ### macOS
-The build process automatically installs both formats to:
-- **AU**: `~/Library/Audio/Plug-Ins/Components/EmptyVoid.component`
-- **VST3**: `~/Library/Audio/Plug-Ins/VST3/EmptyVoid.vst3`
+Run `EmptyVoid-Installer-x.x.x.pkg`. It installs both formats for all users, to:
+- **AU**: `/Library/Audio/Plug-Ins/Components/EmptyVoid.component`
+- **VST3**: `/Library/Audio/Plug-Ins/VST3/EmptyVoid.vst3`
 
 ## License
 

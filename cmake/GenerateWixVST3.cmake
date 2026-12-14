@@ -1,3 +1,13 @@
+# Writes a WiX fragment that installs every file of a VST3 bundle.
+#
+# Run as a script:
+#   cmake -DVST3_BUNDLE=<path to .vst3 dir> -DOUTPUT_FILE=<.wxs> [-DWIX_DIRECTORY_ID=<id>] -P GenerateWixVST3.cmake
+#
+# The MSI is per-user and installs into the user profile, so Windows Installer requires (ICE38/ICE64):
+#   - every component to use an HKCU registry value as its KeyPath, not a file;
+#   - every directory to have a RemoveFolder entry.
+# Component GUIDs are derived from the file's path inside the bundle, so they stay the same across builds.
+
 if(NOT DEFINED VST3_BUNDLE)
     message(FATAL_ERROR "VST3_BUNDLE not specified")
 endif()
@@ -10,152 +20,123 @@ if(NOT DEFINED WIX_DIRECTORY_ID)
     set(WIX_DIRECTORY_ID "INSTALLDIR")
 endif()
 
-if(NOT EXISTS "${VST3_BUNDLE}")
-    message(FATAL_ERROR "VST3 bundle does not exist: ${VST3_BUNDLE}")
+if(NOT IS_DIRECTORY "${VST3_BUNDLE}")
+    message(FATAL_ERROR "VST3 bundle does not exist or is not a directory: ${VST3_BUNDLE}")
 endif()
 
-if(NOT IS_DIRECTORY "${VST3_BUNDLE}")
-    message(FATAL_ERROR "VST3 bundle is not a directory: ${VST3_BUNDLE}")
+# Fixed namespace for the name-based component GUIDs. Do not change it: that changes every component GUID.
+set(GUID_NAMESPACE "6f1b2a43-4d8e-4c55-9a1e-0b7e5d2c9f10")
+# HKCU key that holds one value per component, used as the component KeyPath
+set(REG_KEY "Software\\sttek.com\\EmptyVoid\\Components")
+
+file(GLOB_RECURSE FILES LIST_DIRECTORIES false RELATIVE "${VST3_BUNDLE}" "${VST3_BUNDLE}/*")
+list(SORT FILES)
+
+if(NOT FILES)
+    message(FATAL_ERROR "VST3 bundle is empty: ${VST3_BUNDLE}")
 endif()
+
+# Every directory in the bundle, including intermediate ones
+set(DIRECTORIES "")
+foreach(FILE IN LISTS FILES)
+    get_filename_component(DIR "${FILE}" DIRECTORY)
+    while(NOT DIR STREQUAL "")
+        list(APPEND DIRECTORIES "${DIR}")
+        get_filename_component(DIR "${DIR}" DIRECTORY)
+    endwhile()
+endforeach()
+list(REMOVE_DUPLICATES DIRECTORIES)
+list(SORT DIRECTORIES)
+
+# Stable WiX identifier for a path inside the bundle ("" is the bundle root)
+function(make_id out_var prefix rel_path)
+    string(SHA1 HASH "${rel_path}")
+    string(SUBSTRING "${HASH}" 0 16 HASH)
+    set(${out_var} "${prefix}_${HASH}" PARENT_SCOPE)
+endfunction()
+
+function(make_guid out_var rel_path)
+    string(UUID GUID NAMESPACE "${GUID_NAMESPACE}" NAME "${rel_path}" TYPE SHA1 UPPER)
+    set(${out_var} "${GUID}" PARENT_SCOPE)
+endfunction()
+
+set(XML "")
+set(REFS "")
+
+# Appends the component that removes directory <dir_id> on uninstall
+macro(append_folder_component indent rel_dir dir_id)
+    make_id(CID "DC" "${rel_dir}")
+    make_guid(CGUID "dir:${rel_dir}")
+    string(APPEND XML
+"${indent}<Component Id=\"${CID}\" Guid=\"${CGUID}\">
+${indent}  <RemoveFolder Id=\"RF_${CID}\" Directory=\"${dir_id}\" On=\"uninstall\" />
+${indent}  <RegistryValue Root=\"HKCU\" Key=\"${REG_KEY}\" Name=\"${CID}\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />
+${indent}</Component>
+")
+    string(APPEND REFS "    <ComponentRef Id=\"${CID}\" />\n")
+endmacro()
+
+# Appends the components for the files directly inside <rel_dir>
+macro(append_file_components indent rel_dir)
+    foreach(FILE IN LISTS FILES)
+        get_filename_component(FILE_DIR "${FILE}" DIRECTORY)
+        if(FILE_DIR STREQUAL "${rel_dir}")
+            make_id(CID "FC" "${FILE}")
+            make_guid(CGUID "file:${FILE}")
+            string(APPEND XML
+"${indent}<Component Id=\"${CID}\" Guid=\"${CGUID}\">
+${indent}  <File Id=\"F_${CID}\" Source=\"${VST3_BUNDLE}/${FILE}\" />
+${indent}  <RegistryValue Root=\"HKCU\" Key=\"${REG_KEY}\" Name=\"${CID}\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />
+${indent}</Component>
+")
+            string(APPEND REFS "    <ComponentRef Id=\"${CID}\" />\n")
+        endif()
+    endforeach()
+endmacro()
+
+function(write_directory rel_dir indent)
+    get_filename_component(NAME "${rel_dir}" NAME)
+    make_id(DIR_ID "D" "${rel_dir}")
+
+    string(APPEND XML "${indent}<Directory Id=\"${DIR_ID}\" Name=\"${NAME}\">\n")
+    append_folder_component("${indent}  " "${rel_dir}" "${DIR_ID}")
+
+    foreach(CHILD IN LISTS DIRECTORIES)
+        get_filename_component(CHILD_PARENT "${CHILD}" DIRECTORY)
+        if(CHILD_PARENT STREQUAL "${rel_dir}")
+            write_directory("${CHILD}" "${indent}  ")
+        endif()
+    endforeach()
+
+    append_file_components("${indent}  " "${rel_dir}")
+    string(APPEND XML "${indent}</Directory>\n")
+
+    set(XML "${XML}" PARENT_SCOPE)
+    set(REFS "${REFS}" PARENT_SCOPE)
+endfunction()
+
+# Files at the bundle root (none today, but keep them if JUCE adds any)
+append_file_components("  " "")
+
+foreach(DIR IN LISTS DIRECTORIES)
+    get_filename_component(DIR_PARENT "${DIR}" DIRECTORY)
+    if(DIR_PARENT STREQUAL "")
+        write_directory("${DIR}" "  ")
+    endif()
+endforeach()
 
 file(WRITE "${OUTPUT_FILE}"
 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!-- Generated by cmake/GenerateWixVST3.cmake. Do not edit. -->
 <Wix xmlns=\"http://wixtoolset.org/schemas/v4/wxs\">
 <Fragment>
-")
-
-
-set(COMPONENT_REFS_TMP "${OUTPUT_FILE}.refs")
-file(WRITE "${COMPONENT_REFS_TMP}" "")
-
-set(ROOT_NAME "Empty Void.vst3")
-
-
-# Collect files
-file(GLOB_RECURSE FILES
-    RELATIVE "${VST3_BUNDLE}"
-    "${VST3_BUNDLE}/*"
-)
-
-
-# Directory declarations and component generation
-set(DIRECTORIES "")
-
-foreach(FILE ${FILES})
-
-    get_filename_component(DIR "${FILE}" DIRECTORY)
-
-    while(NOT DIR STREQUAL "")
-
-        list(FIND DIRECTORIES "${DIR}" FOUND)
-
-        if(FOUND EQUAL -1)
-            list(APPEND DIRECTORIES "${DIR}")
-        endif()
-
-        get_filename_component(DIR "${DIR}" DIRECTORY)
-    endwhile()
-
-endforeach()
-
-list(SORT DIRECTORIES)
-
-set(ROOT_DIRECTORIES "")
-foreach(DIR ${DIRECTORIES})
-    get_filename_component(DIR_PARENT "${DIR}" DIRECTORY)
-    if(DIR_PARENT STREQUAL "")
-        list(APPEND ROOT_DIRECTORIES "${DIR}")
-    endif()
-endforeach()
-list(SORT ROOT_DIRECTORIES)
-
-set(INDEX 0)
-
-function(write_directory_tree output_file current_dir)
-    if(current_dir STREQUAL "")
-        return()
-    endif()
-
-    get_filename_component(NAME "${current_dir}" NAME)
-
-    string(REPLACE "/" "_" ID "${current_dir}")
-    string(REPLACE "\\" "_" ID "${ID}")
-    string(REPLACE "-" "_" ID "${ID}")
-    string(REPLACE "." "_" ID "${ID}")
-
-    file(APPEND "${output_file}"
-"  <Directory Id=\"DIR_${ID}\" Name=\"${NAME}\">
-")
-
-    set(CHILD_DIRS "")
-    foreach(DIR ${DIRECTORIES})
-        get_filename_component(DIR_PARENT "${DIR}" DIRECTORY)
-        if(DIR_PARENT STREQUAL current_dir)
-            list(APPEND CHILD_DIRS "${DIR}")
-        endif()
-    endforeach()
-    list(SORT CHILD_DIRS)
-
-    foreach(CHILD_DIR ${CHILD_DIRS})
-        write_directory_tree("${output_file}" "${CHILD_DIR}")
-    endforeach()
-
-    set(CHILD_FILES "")
-    foreach(FILE ${FILES})
-        get_filename_component(FILE_DIR "${FILE}" DIRECTORY)
-        if(FILE_DIR STREQUAL current_dir)
-            list(APPEND CHILD_FILES "${FILE}")
-        endif()
-    endforeach()
-    list(SORT CHILD_FILES)
-
-    foreach(FILE ${CHILD_FILES})
-        math(EXPR INDEX "${INDEX}+1")
-        set(INDEX "${INDEX}" PARENT_SCOPE)
-
-        get_filename_component(NAME "${FILE}" NAME)
-        set(ID "VST3_FILE_${INDEX}")
-
-        file(APPEND "${output_file}"
-"
-    <Component Id=\"${ID}\" Guid=\"*\">
-        <File Source=\"${VST3_BUNDLE}/${FILE}\" KeyPath=\"yes\" />
-    </Component>
-")
-
-        file(APPEND "${COMPONENT_REFS_TMP}" "    <ComponentRef Id=\"${ID}\" />\n")
-    endforeach()
-
-    file(APPEND "${output_file}"
-"  </Directory>
-")
-endfunction()
-
-file(APPEND "${OUTPUT_FILE}"
-"<DirectoryRef Id=\"${WIX_DIRECTORY_ID}\">
-")
-
-foreach(DIR ${ROOT_DIRECTORIES})
-    write_directory_tree("${OUTPUT_FILE}" "${DIR}")
-endforeach()
-
-
-file(APPEND "${OUTPUT_FILE}"
-"</DirectoryRef>
+<DirectoryRef Id=\"${WIX_DIRECTORY_ID}\">
+${XML}</DirectoryRef>
 
 <ComponentGroup Id=\"VST3Files\">
-")
-
-file(READ "${COMPONENT_REFS_TMP}" COMPONENT_REFS_CONTENT)
-file(APPEND "${OUTPUT_FILE}" "${COMPONENT_REFS_CONTENT}")
-
-file(APPEND "${OUTPUT_FILE}"
-"</ComponentGroup>
-
+${REFS}</ComponentGroup>
 </Fragment>
 </Wix>
 ")
-
-file(REMOVE "${COMPONENT_REFS_TMP}")
 
 message(STATUS "Generated WiX fragment: ${OUTPUT_FILE}")

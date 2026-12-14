@@ -6,17 +6,9 @@
 #include "PluginEditor.h"
 
 //==============================================================================
+// A synth: no audio input bus, one output bus that only ever carries silence
 EmptyVoidAudioProcessor::EmptyVoidAudioProcessor()
-#ifndef JucePlugin_PreferredChannelConfigurations
-     : AudioProcessor (BusesProperties()
-                     #if ! JucePlugin_IsMidiEffect
-                      #if ! JucePlugin_IsSynth
-                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                      #endif
-                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
-                     #endif
-                   )
-#endif
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
 }
 
@@ -37,20 +29,12 @@ bool EmptyVoidAudioProcessor::acceptsMidi() const
 
 bool EmptyVoidAudioProcessor::producesMidi() const
 {
-   #if JucePlugin_ProducesMidiOutput
-    return true;
-   #else
     return false;
-   #endif
 }
 
 bool EmptyVoidAudioProcessor::isMidiEffect() const
 {
-   #if JucePlugin_IsMidiEffect
-    return true;
-   #else
     return false;
-   #endif
 }
 
 double EmptyVoidAudioProcessor::getTailLengthSeconds() const
@@ -68,21 +52,22 @@ int EmptyVoidAudioProcessor::getCurrentProgram()
     return 0;
 }
 
-void EmptyVoidAudioProcessor::setCurrentProgram (int index)
+void EmptyVoidAudioProcessor::setCurrentProgram (int /*index*/)
 {
 }
 
-const juce::String EmptyVoidAudioProcessor::getProgramName (int index)
+const juce::String EmptyVoidAudioProcessor::getProgramName (int /*index*/)
 {
-    return {};
+    // The one program must have a name: the VST3 validator fails a program without one
+    return "Default";
 }
 
-void EmptyVoidAudioProcessor::changeProgramName (int index, const juce::String& newName)
+void EmptyVoidAudioProcessor::changeProgramName (int /*index*/, const juce::String& /*newName*/)
 {
 }
 
 //==============================================================================
-void EmptyVoidAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void EmptyVoidAudioProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/)
 {
 }
 
@@ -90,13 +75,8 @@ void EmptyVoidAudioProcessor::releaseResources()
 {
 }
 
-#ifndef JucePlugin_PreferredChannelConfigurations
 bool EmptyVoidAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-  #if JucePlugin_IsMidiEffect
-    juce::ignoreUnused (layouts);
-    return true;
-  #else
     // Accept mono or stereo output
     if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
         && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
@@ -107,18 +87,13 @@ bool EmptyVoidAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts
         return false;
 
     return true;
-  #endif
 }
-#endif
 
 void EmptyVoidAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
-                                                juce::MidiBuffer& midiMessages)
+                                            juce::MidiBuffer& midiMessages)
 {
-    juce::ScopedNoDenormals noDenormals;
-
-    // Clear output buffer - produce no audio
-    for (auto i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
-        buffer.clear (i, 0, buffer.getNumSamples());
+    // Produce no audio: clear every channel the host handed us
+    buffer.clear();
 
     // Consume MIDI messages but do nothing with them
     // This acts as a MIDI sink - MIDI goes in, nothing comes out
@@ -137,11 +112,11 @@ bool EmptyVoidAudioProcessor::hasEditor() const
 }
 
 //==============================================================================
-void EmptyVoidAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+void EmptyVoidAudioProcessor::getStateInformation (juce::MemoryBlock& /*destData*/)
 {
 }
 
-void EmptyVoidAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void EmptyVoidAudioProcessor::setStateInformation (const void* /*data*/, int /*sizeInBytes*/)
 {
 }
 

@@ -1,0 +1,36 @@
+# Matches the JUCE coding style the sources already use:
+# Allman braces, 4-space indent, a space before non-empty argument lists: f (x), g()
+---
+Language: Cpp
+BasedOnStyle: WebKit
+ColumnLimit: 0
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+BreakBeforeBraces: Allman
+SpaceBeforeParens: Custom
+SpaceBeforeParensOptions:
+  AfterControlStatements: true
+  AfterFunctionDeclarationName: false
+  AfterFunctionDefinitionName: false
+  BeforeNonEmptyParentheses: true
+SpaceAfterLogicalNot: true
+SpaceAfterCStyleCast: true
+PointerAlignment: Left
+AccessModifierOffset: -4
+NamespaceIndentation: All
+FixNamespaceComments: false
+IndentCaseLabels: true
+BreakConstructorInitializers: BeforeColon
+ConstructorInitializerIndentWidth: 4
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AlignAfterOpenBracket: Align
+AlignTrailingComments: true
+Cpp11BracedListStyle: true
+IndentPPDirectives: None
+SortIncludes: Never
+ReflowComments: false
+...

@@ -20,11 +20,22 @@ REM Check for --fresh flag
 set FRESH_BUILD=false
 if "%~1"=="--fresh" set FRESH_BUILD=true
 
+REM --fresh wipes build\ (same as build_installer_macos.sh), so stale bundles and caches go too
+if "%FRESH_BUILD%"=="true" (
+    if exist build (
+        echo Removing build directory ^(--fresh^)...
+        rmdir /s /q build
+        if exist build (
+            echo Failed to remove build directory. Close any program using files in it and retry.
+            exit /b 1
+        )
+    )
+)
+
 if not exist build mkdir build
 cd build
 
 REM Configure with CMake (only if CMakeLists.txt changed or build dir is new)
-if "%FRESH_BUILD%"=="true" goto configure
 if not exist CMakeCache.txt goto configure
 echo Skipping CMake configuration (cache exists)
 goto build
@@ -35,19 +46,10 @@ cmake .. -G "Visual Studio 17 2022" -A x64
 if errorlevel 1 exit /b %errorlevel%
 
 :build
-if "%FRESH_BUILD%"=="true" goto clean_build
-goto normal_build
-
-:clean_build
-echo Building project with clean first (--fresh)...
-cmake --build . --config Release --clean-first
-if errorlevel 1 exit /b %errorlevel%
-goto done
-
-:normal_build
-echo Building project incrementally...
+echo Building project...
 cmake --build . --config Release
 if errorlevel 1 exit /b %errorlevel%
 
 :done
 echo Build completed successfully.
+echo Installers: %CD%\Release
