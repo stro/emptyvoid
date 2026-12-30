@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EmptyVoid VERSION 1.1.0)
+project(EmptyVoid VERSION 1.1.1)
 
 # Copy the built plugin into the user plugin folders after each build (macOS ~/Library/Audio/Plug-Ins,
 # Windows %LOCALAPPDATA%\Programs\Common\VST3). Off by default: the copy would overwrite a per-user
@@ -91,10 +91,12 @@ target_compile_definitions(EmptyVoid
     JUCE_VST3_CAN_REPLACE_VST2=0
 )
 
-# Link JUCE libraries
+# Link JUCE libraries. juce_audio_processors is all the plugin uses; juce_audio_utils would also pull
+# in juce_audio_devices, whose JUCE 9.0.0 CoreAudio code doesn't compile with the macOS 13 SDK
+# (Xcode 14.x): it uses kAudioAggregateDriftCompensationHighQuality, which only the macOS 14 SDK has.
 target_link_libraries(EmptyVoid
     PRIVATE
-    juce::juce_audio_utils
+    juce::juce_audio_processors
 )
 
 # Warnings: JUCE's recommended set (/W4 on MSVC, a curated -W list on Clang/GCC),
@@ -166,6 +168,9 @@ if(EMPTYVOID_BUILD_TESTS)
     target_include_directories(EmptyVoidTests PRIVATE $<TARGET_PROPERTY:EmptyVoid,INCLUDE_DIRECTORIES>)
     target_compile_definitions(EmptyVoidTests PRIVATE $<TARGET_PROPERTY:EmptyVoid,COMPILE_DEFINITIONS>)
     target_compile_features(EmptyVoidTests PRIVATE cxx_std_17)
+    # Same symbol visibility as the shared code (JUCE builds it hidden); with the default visibility,
+    # ld warns "direct access ... to global weak symbol" for every JUCE singleton and static.
+    set_target_properties(EmptyVoidTests PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN TRUE)
     set_source_files_properties(Tests/EmptyVoidTests.cpp PROPERTIES COMPILE_OPTIONS "${EMPTYVOID_WARNING_FLAGS}")
 
     add_test(NAME unit COMMAND EmptyVoidTests)

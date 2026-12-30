@@ -19,7 +19,7 @@ The code is open-source, so you can compile and install it on your own.
    git submodule update --init --recursive
    ```
 
-2. **CMake**: Version 3.22 or higher. Download from https://cmake.org/download/
+2. **CMake**: Version 3.22 or higher. Download from https://cmake.org/download/, or on macOS `brew install cmake`. On macOS, `build_installer_macos.sh` and `scripts/check.sh` also find CMake when it isn't on PATH: in `/Applications/CMake.app`, in Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`), in Perl's Alien::cmake3 under `~/perl5`, or wherever `CMAKE=/path/to/cmake` points.
 
 3. **Platform-specific requirements**:
    - **Windows**: Visual Studio 2022 or later
@@ -64,10 +64,12 @@ The built plugin will be in `build/EmptyVoid_artefacts/Release/VST3/EmptyVoid.vs
 #### macOS
 
 ##### All-in-one script (recommended)
-This script builds the plugin and creates an installer:
+This script builds the plugin (universal: Apple Silicon and Intel) and creates an installer:
 ```bash
-./build_installer_macos.sh
+./build_installer_macos.sh            # macOS 12.0 and later: build/Release/EmptyVoid-Installer-x.x.x.pkg
+./build_installer_macos.sh --legacy   # macOS 10.14 and later: build-legacy/Release/EmptyVoid-Installer-x.x.x-macOS10.14.pkg
 ```
+`--legacy` needs an Xcode that still supports macOS 10.14 (12.2 to 16.x); current Xcode supports 12.0 and later only. Add `--fresh` for a clean build.
 
 ##### Manual local build
 ```bash
@@ -113,9 +115,11 @@ A per-user install (the `.msi`, the `.exe` with "Install for me only", or a buil
 The build doesn't install the plugin anywhere. To have each build copy it to `%LOCALAPPDATA%\Programs\Common\VST3` for development, configure with `-DEMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON`; that copy overwrites a per-user install, and next to an all-users install your DAW sees the plugin twice.
 
 ### macOS
-Run `EmptyVoid-Installer-x.x.x.pkg`. It installs both formats for all users, to:
+Run `EmptyVoid-Installer-x.x.x.pkg` (macOS 12.0 and later), or `EmptyVoid-Installer-x.x.x-macOS10.14.pkg` on macOS 10.14 to 11. Both run natively on Apple Silicon and Intel Macs. They install both formats for all users, to:
 - **AU**: `/Library/Audio/Plug-Ins/Components/EmptyVoid.component`
 - **VST3**: `/Library/Audio/Plug-Ins/VST3/EmptyVoid.vst3`
+
+The installer isn't signed with an Apple Developer ID, so macOS blocks it the first time you open it. On macOS 15 and later, go to System Settings → Privacy & Security and click Open Anyway; on older versions, right-click the `.pkg` and choose Open.
 
 ## License
 

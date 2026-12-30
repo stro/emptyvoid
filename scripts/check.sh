@@ -37,12 +37,18 @@ else
 fi
 
 step "build (warnings as errors)"
+# shellcheck source=scripts/find-cmake.sh
+source "$ROOT/scripts/find-cmake.sh"
+if ! find_cmake; then
+    echo "CMake not found: install it (cmake.org or Homebrew), put it on PATH, or set CMAKE=/path/to/cmake"
+    exit 1
+fi
 # The copy into ~/Library/Audio/Plug-Ins is on here so the auval test validates this build
 mkdir -p build
 if [ -f build/CMakeCache.txt ]; then
     cmake -S . -B build -DEMPTYVOID_WERROR=ON -DEMPTYVOID_BUILD_TESTS=ON -DEMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON >/dev/null
 else
-    cmake -S . -B build -G Xcode -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14 -DEMPTYVOID_WERROR=ON -DEMPTYVOID_BUILD_TESTS=ON -DEMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON >/dev/null
+    cmake -S . -B build -G Xcode -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DEMPTYVOID_WERROR=ON -DEMPTYVOID_BUILD_TESTS=ON -DEMPTYVOID_COPY_PLUGIN_AFTER_BUILD=ON >/dev/null
 fi
 cmake --build build --config Release -- -quiet || FAILED=1
 

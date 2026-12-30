@@ -10,13 +10,33 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# Check for --fresh flag
+# Two installers, both universal (arm64 and x86_64):
+#   default   macOS 12.0+, builds with current Xcode (Xcode 27 supports deployment targets 12.0 and up)
+#   --legacy  macOS 10.14+, needs an Xcode that still supports 10.14 (12.2 to 16.x), for older Macs
 FRESH_BUILD=false
-if [ "$1" = "--fresh" ]; then
-    FRESH_BUILD=true
+LEGACY=false
+for ARG in "$@"; do
+    case "$ARG" in
+        --fresh) FRESH_BUILD=true ;;
+        --legacy) LEGACY=true ;;
+        *)
+            echo -e "${RED}Unknown option: ${ARG} (use --fresh, --legacy)${NC}"
+            exit 1
+            ;;
+    esac
+done
+
+if [ "$LEGACY" = true ]; then
+    MIN_MACOS=10.14
+    BUILD_DIR=build-legacy
+    INSTALLER_NAME_SUFFIX="-macOS10.14"
+else
+    MIN_MACOS=12.0
+    BUILD_DIR=build
+    INSTALLER_NAME_SUFFIX=""
 fi
 
-echo -e "${GREEN}Building Empty Void macOS Installer${NC}"
+echo -e "${GREEN}Building Empty Void macOS Installer (macOS ${MIN_MACOS} and later)${NC}"
 
 # Get script directory
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -28,6 +48,15 @@ if [ -z "$VERSION" ]; then
     echo -e "${RED}Could not read version from CMakeLists.txt${NC}"
     exit 1
 fi
+INSTALLER_FILE="EmptyVoid-Installer-${VERSION}${INSTALLER_NAME_SUFFIX}.pkg"
+
+# shellcheck source=scripts/find-cmake.sh
+source "$SCRIPT_DIR/scripts/find-cmake.sh"
+if ! find_cmake; then
+    echo -e "${RED}CMake not found. Install it (cmake.org or Homebrew), put it on PATH, or set CMAKE=/path/to/cmake${NC}"
+    exit 1
+fi
+echo -e "${YELLOW}Using $(command -v cmake) ($(cmake --version | head -1))${NC}"
 
 # Initialize JUCE submodule if not already initialized
 if [ ! -f "JUCE/CMakeLists.txt" ]; then
@@ -41,18 +70,25 @@ fi
 # Clean build directory if --fresh flag is set
 if [ "$FRESH_BUILD" = true ]; then
     echo -e "${YELLOW}Cleaning build directory (--fresh)...${NC}"
-    rm -rf build
-    mkdir -p build
+    rm -rf "$BUILD_DIR"
+    mkdir -p "$BUILD_DIR"
 else
     echo -e "${YELLOW}Using existing build directory (use --fresh for clean build)${NC}"
-    mkdir -p build
+    mkdir -p "$BUILD_DIR"
 fi
-cd build
+cd "$BUILD_DIR"
 
 # Configure with CMake (only if CMakeLists.txt changed or build dir is new)
 if [ "$FRESH_BUILD" = true ] || [ ! -f CMakeCache.txt ]; then
     echo -e "${YELLOW}Configuring project...${NC}"
-    cmake .. -G Xcode -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14
+    # Universal binary: without CMAKE_OSX_ARCHITECTURES the Xcode generator builds only the
+    # build machine's architecture, and native hosts on the other one can't load the plugin.
+    if ! cmake .. -G Xcode "-DCMAKE_OSX_DEPLOYMENT_TARGET=${MIN_MACOS}" "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"; then
+        # A failed configure leaves a cache behind; remove it so the next run configures again
+        rm -f CMakeCache.txt
+        echo -e "${RED}Configure failed. If CMake found no compiler, this Xcode ($(xcodebuild -version | head -1)) may not support macOS ${MIN_MACOS}: see CMakeFiles/CMakeConfigureLog.yaml${NC}"
+        exit 1
+    fi
 else
     echo -e "${YELLOW}Skipping CMake configuration (cache exists)${NC}"
 fi
@@ -96,7 +132,12 @@ cat > distribution.xml <<EOF
     <welcome file="welcome.html" mime-type="text/html"/>
     <license file="license.txt" mime-type="text/plain"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
-    <options customize="never" allow-external-scripts="no"/>
+    <!-- Without arm64 in hostArchitectures, Installer on Apple Silicon asks for Rosetta -->
+    <options customize="never" allow-external-scripts="no" hostArchitectures="arm64,x86_64"/>
+    <!-- Refuse older macOS with a clear message instead of installing plugins that can't load -->
+    <allowed-os-versions>
+        <os-version min="${MIN_MACOS}"/>
+    </allowed-os-versions>
     <choices-outline>
         <line choice="choice1"/>
     </choices-outline>
@@ -120,6 +161,7 @@ cat > welcome.html <<EOF
 <body>
     <h1>Empty Void Plugin Installer</h1>
     <p>This installer will place the Empty Void audio plugin in your system plugin directories.</p>
+    <p>For macOS ${MIN_MACOS} and later, on Apple Silicon and Intel Macs.</p>
     <p><strong>Components to be installed:</strong></p>
     <ul>
         <li>AU Plugin: /Library/Audio/Plug-Ins/Components/</li>
@@ -180,7 +222,7 @@ productbuild \
     --distribution distribution.xml \
     --package-path . \
     --resources . \
-    "Release/EmptyVoid-Installer-${VERSION}.pkg"
+    "Release/${INSTALLER_FILE}"
 
 # Verify the package contains both plugin binaries where hosts look for them
 echo -e "${YELLOW}Verifying package contents...${NC}"
@@ -194,10 +236,22 @@ for EXPECTED in \
     fi
 done
 
+# Verify both plugin binaries are universal (Apple Silicon and Intel)
+for BINARY in \
+    "$PKG_ROOT/Library/Audio/Plug-Ins/Components/EmptyVoid.component/Contents/MacOS/EmptyVoid" \
+    "$PKG_ROOT/Library/Audio/Plug-Ins/VST3/EmptyVoid.vst3/Contents/MacOS/EmptyVoid"; do
+    for ARCH in arm64 x86_64; do
+        if ! lipo "$BINARY" -verify_arch "$ARCH"; then
+            echo -e "${RED}${BINARY} has no ${ARCH} code (architectures: $(lipo -archs "$BINARY")); rebuild with --fresh${NC}"
+            exit 1
+        fi
+    done
+done
+
 # Clean up temporary files
 echo -e "${YELLOW}Cleaning up temporary files...${NC}"
 rm -rf "$PKG_ROOT"
 rm -f distribution.xml welcome.html license.txt conclusion.html "EmptyVoid-${VERSION}.pkg"
 
-echo -e "${GREEN}Installer created successfully: build/Release/EmptyVoid-Installer-${VERSION}.pkg${NC}"
-ls -lh "Release/EmptyVoid-Installer-${VERSION}.pkg"
+echo -e "${GREEN}Installer created successfully: ${BUILD_DIR}/Release/${INSTALLER_FILE} (macOS ${MIN_MACOS} and later)${NC}"
+ls -lh "Release/${INSTALLER_FILE}"
